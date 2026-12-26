@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!conf/
+conf/*
+!conf/nginx.conf
+!conf/dashboard.html

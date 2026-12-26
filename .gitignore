@@ -1,0 +1,11 @@
+/.env
+/.env.*
+!/.env.example
+/out/*
+!/out/.gitkeep
+/data/*
+!/data/logs/
+/data/logs/*
+!/data/logs/access.log
+*~
+.DS_Store

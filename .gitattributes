@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.docx binary
+*.png binary
+*.log text eol=lf -diff
