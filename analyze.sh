@@ -25,6 +25,9 @@ number "$top" 1 10000 || bad_args
 
 export LC_ALL=C
 mkdir -p -- "$out/history"
+for file in report.md summary.csv; do
+    [[ ! $input -ef $out/$file && ! -d $out/$file ]] || die "输出文件冲突：$out/$file"
+done
 exec 9>"$out/.analyze.lock"
 flock -n 9 || die '该目录正在生成报表'
 tmp=$(mktemp -d -- "$out/.build.XXXXXXXX")
@@ -65,8 +68,9 @@ read -r total ips errors < "$tmp/counts"
 day=$(date +%F)
 for file in report.md summary.csv; do
     chmod 644 "$tmp/$file"
-    cp -- "$tmp/$file" "$out/history/$day-$file"
-    mv -f -- "$tmp/$file" "$out/$file"
+    cp -- "$tmp/$file" "$tmp/archive"
+    mv -fT -- "$tmp/archive" "$out/history/$day-$file"
+    mv -fT -- "$tmp/$file" "$out/$file"
 done
 log "总请求 $total，独立 IP $ips，5xx $errors"
 log "报告：$out/report.md 和 $out/summary.csv"

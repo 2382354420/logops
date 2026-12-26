@@ -19,14 +19,20 @@ docker compose config -q || die 'Compose 配置无效'
 
 image="${COMPOSE_PROJECT_NAME:-logops}-web:local"
 good="$PWD/data/run/good"
+# 重新构建可能使旧镜像 ID 失效，保留独立标签。
+saved="${image%:*}:last-good"
 previous=$(docker compose ps -aq web)
-if [[ -n $previous ]]; then
-    previous=$(docker inspect -f '{{.Image}}' "$previous")
-    docker tag "$previous" "${image%:*}:rollback"
+if [[ -n $previous ]] && ! docker image inspect "$saved" >/dev/null 2>&1; then
+    old_id=$(docker inspect -f '{{.Image}}' "$previous")
+    if docker image inspect "$old_id" >/dev/null 2>&1; then
+        docker tag "$old_id" "$saved"
+    else
+        docker tag "$image" "$saved"
+    fi
 fi
 stage=$(mktemp -d data/run/deploy.XXXXXX)
 day=$(date +%F)
-files=(report.md summary.csv "history/$day-report.md" "history/$day-summary.csv")
+files=(report.md summary.csv preview.html "history/$day-report.md" "history/$day-summary.csv")
 mkdir -p "$stage/history"
 for file in "${files[@]}"; do
     if [[ -f out/$file ]]; then cp "out/$file" "$stage/$file"; fi
@@ -38,7 +44,7 @@ rollback() {
     if (( result != 0 )); then
         log '部署失败，正在回滚' >&2
         set +e
-        if [[ -n $previous ]]; then docker tag "$previous" "$image"; fi
+        if [[ -n $previous ]]; then docker tag "$saved" "$image"; fi
         if (( started )); then
             for file in "${files[@]}"; do
                 if [[ -f $stage/$file ]]; then cp "$stage/$file" "out/$file"
@@ -72,10 +78,13 @@ started=1
 docker compose up -d --no-build --wait --wait-timeout "$HEALTH_TIMEOUT"
 url="http://127.0.0.1:$WEB_PORT"
 curl -fsS --max-time 5 "$url/health" | grep -qx ok || die '健康端点不可达'
-./maintain.sh report
-curl -fsS --max-time 10 "$url/report/summary.csv" | cmp - out/summary.csv || die '报表内容不一致'
+./maintain.sh report --verify-web
+docker compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
 mkdir -p "$good"
 cp compose.yml conf/nginx.conf "$good/"
 install -m 600 .env "$good/.env"
-docker compose ps
-log "部署成功，访问 $url/"
+docker tag "$image" "$saved"
+log "部署成功，本机访问 $url/"
+if [[ $WEB_BIND == 0.0.0.0 ]]; then
+    log "远程访问 http://<服务器IP>:$WEB_PORT/，请将端口访问限制为可信来源"
+fi

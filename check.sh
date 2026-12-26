@@ -20,12 +20,13 @@ alert() {
 }
 
 disk=$(df -P . | awk 'NR==2 {sub(/%/,"",$5); print $5}')
-mem=$(free -b | awk '/^Mem:/ {printf "%.2f", $3*100/$2}')
+memory=$(free -b | awk -v limit="$MEM_LIMIT" '/^Mem:/ && $2>0 {printf "%.2f %d", $3*100/$2, ($3*100>limit*$2)}')
+read -r mem above <<< "$memory"
 number "$disk" 0 100 || die '无法读取磁盘使用率'
 [[ $mem =~ ^[0-9]+[.][0-9]+$ ]] || die '无法读取内存使用率'
 log "磁盘 $disk%，内存 $mem%"
 if (( disk > DISK_LIMIT )); then alert "磁盘超过 $DISK_LIMIT%"; fi
-if awk "BEGIN {exit !($mem > $MEM_LIMIT)}"; then alert "内存超过 $MEM_LIMIT%"; fi
+if (( above )); then alert "内存超过 $MEM_LIMIT%"; fi
 
 for service in db web; do
     id=$(docker compose ps -aq "$service") || { alert "无法查询 $service"; continue; }

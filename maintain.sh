@@ -4,12 +4,13 @@ cd -- "$(dirname -- "$0")"
 source conf/lib.bash
 
 usage() {
-    echo '用法：./maintain.sh report | rotate | backup | restore --file 备份.dump [--into restored_库名]'
+    echo '用法：./maintain.sh report [--verify-web] | rotate | backup | restore --file 备份.dump [--into restored_库名]'
 }
 action=${1-}
 case $action in
     -h|--help) usage; exit 0 ;;
-    report|rotate|backup) (( $# == 1 )) || bad_args ;;
+    report) [[ $# == 1 || ( $# == 2 && $2 == --verify-web ) ]] || bad_args ;;
+    rotate|backup) (( $# == 1 )) || bad_args ;;
     restore)
         [[ ${2-} == --file && -n ${3-} ]] || bad_args
         if (( $# == 5 )); then
@@ -26,9 +27,32 @@ today=$(date +%F)
 db() { docker compose exec -T --user postgres db "$@"; }
 sql() { db psql -X -qAt -v ON_ERROR_STOP=1 -U logops -d logops; }
 
+preview() {
+    local url="http://127.0.0.1:$WEB_PORT" file
+    curl -fsS --max-time 10 "$url/" > "$tmp/index.html"
+    grep -qx '<script>' "$tmp/index.html" || die '看板页面不完整'
+    for file in summary.csv report.md; do
+        curl -fsS --max-time 10 "$url/report/$file" > "$tmp/$file"
+        cmp "$tmp/$file" "out/$file" || die "Web 报表不一致：$file"
+    done
+    # 从服务实际返回的文件制作离线快照。
+    {
+        sed '/^<script>$/,$d' "$tmp/index.html"
+        printf '<script>window.snapshot={when:"%s",csv:"' "$(date '+%F %T %z')"
+        base64 -w0 "$tmp/summary.csv"
+        printf '",md:"'
+        base64 -w0 "$tmp/report.md"
+        printf '"}</script>\n'
+        sed -n '/^<script>$/,$p' "$tmp/index.html"
+    } > "$tmp/preview.html"
+    mv "$tmp/preview.html" out/preview.html
+    log '已生成可单独打开的 out/preview.html'
+}
+
 report() {
     ./analyze.sh --log "$LOG_FILE" --top "$TOP_N" --out out
     local requests ips errors digest
+    if [[ ${1-} == --verify-web ]]; then preview; fi
     requests=$(awk -F, '$1=="requests"{print $3+0}' out/summary.csv)
     ips=$(awk -F, '$1=="unique_ips"{print $3+0}' out/summary.csv)
     errors=$(awk -F, '$1=="errors_5xx"{print $3+0}' out/summary.csv)
@@ -91,7 +115,7 @@ rotate() {
         mv "$tmp/$service.gz" "data/logs/archive/$yesterday-$service.log.gz"
     done
     shopt -s nullglob
-    for item in data/logs/archive/????-??-??-{web,db}.log.gz out/history/????-??-??-{report.md,summary.csv}; do
+    for item in data/logs/archive/????-??-??-{web,db}.log.gz out/history/????-??-??-{report.md,summary.csv,check.log,cron.log}; do
         day=${item##*/}
         if [[ $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}- && ${day:0:10} < $cutoff ]]; then
             rm -- "$item"
@@ -109,7 +133,7 @@ cleanup() {
 }
 trap cleanup EXIT
 case $action in
-    report) report ;;
+    report) report "${2-}" ;;
     backup) backup ;;
     restore) restore "$3" "${5-}" ;;
     rotate) rotate ;;

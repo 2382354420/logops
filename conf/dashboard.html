@@ -142,6 +142,20 @@ function render(text){
 async function load(){
   el('refresh').disabled=true;
   try{
+    if(location.protocol==='file:' && window.snapshot){
+      const {csv,md,when}=window.snapshot;
+      const asFile=(data,type)=>new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type});
+      const summary=asFile(csv,'text/csv;charset=utf-8');
+      const links=document.querySelectorAll('.actions a');
+      links[0].href=URL.createObjectURL(asFile(md,'text/plain;charset=utf-8'));
+      links[1].href=URL.createObjectURL(summary); links[1].download='summary.csv';
+      render(await summary.text());
+      el('refresh').hidden=true;
+      document.querySelector('h1').textContent='访问概览 · 报表快照';
+      el('stamp').textContent='从 Web 服务导出于 '+when;
+      el('panel').hidden=false; el('message').hidden=true;
+      return;
+    }
     const res=await fetch('/report/summary.csv',{cache:'no-store'});
     if(!res.ok) throw Error('HTTP '+res.status);
     render(await res.text());

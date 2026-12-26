@@ -12,10 +12,10 @@ esac
 (( $# == 0 )) || bad_args
 
 check_docker
-for cmd in bash awk sed grep sort uniq cut od tr flock gzip ss curl; do
+for cmd in bash awk sed grep sort uniq cut od tr flock gzip ss curl df free sha256sum cmp mktemp install base64; do
     need "$cmd"
 done
-mkdir -p conf data/logs out data/backups data/run
+mkdir -p conf data/logs/archive out/history data/backups data/run
 chmod 700 data/backups data/run
 if [[ -e .env ]]; then
     log '.env 已存在，跳过'
