@@ -1,0 +1,65 @@
+name: logops
+
+x-logging: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: logops
+      POSTGRES_DB: logops
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?请先运行 init.sh}
+      PGPORT: ${DB_PORT:?缺少 DB_PORT}
+    command: ["postgres", "-p", "${DB_PORT}"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", 'PGPASSWORD="$$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U logops -d logops -Atqc "SELECT 1" | grep -qx 1']
+      interval: 5s
+      timeout: 4s
+      retries: 8
+      start_period: 10s
+    restart: unless-stopped
+    logging: *logs
+
+  web:
+    build:
+      context: .
+      args:
+        WEB_PORT: ${WEB_PORT:?缺少 WEB_PORT}
+    image: ${COMPOSE_PROJECT_NAME:-logops}-web:local
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WEB_PORT: ${WEB_PORT}
+    ports:
+      - "${WEB_BIND:?缺少 WEB_BIND}:${WEB_PORT}:${WEB_PORT}"
+    volumes:
+      - ./data/logs:/srv/logs:ro
+      - ./out:/srv/report:ro
+      - ${NGINX_CONF:-./conf/nginx.conf}:/etc/logops/nginx.conf:ro
+    networks: [frontend]
+    healthcheck:
+      test: ["CMD-SHELL", 'wget -qO- "http://127.0.0.1:$$WEB_PORT/health" || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped
+    logging: *logs
+
+volumes:
+  pgdata:
+
+networks:
+  frontend:
+  backend:
+    internal: true

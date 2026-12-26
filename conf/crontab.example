@@ -1,0 +1,6 @@
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+*/5 * * * * "__ROOT__/check.sh" >> "__ROOT__/out/check.log" 2>&1
+5 0 * * * "__ROOT__/maintain.sh" rotate >> "__ROOT__/out/cron.log" 2>&1
+10 0 * * * "__ROOT__/maintain.sh" report >> "__ROOT__/out/cron.log" 2>&1
+20 0 * * * "__ROOT__/maintain.sh" backup >> "__ROOT__/out/cron.log" 2>&1
